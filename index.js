@@ -233,7 +233,7 @@ app.get("/api/movies", (req, res) => {
   res.send(movies);
 });
 
-// add a new movie from the form on the browse page
+// add new movie from the form on browse page
 app.post("/api/movies", upload.single("img"), (req, res) => {
   const result = validateMovie(req.body);
 
@@ -258,6 +258,36 @@ app.post("/api/movies", upload.single("img"), (req, res) => {
   };
 
   movies.push(movie);
+  res.status(200).send(movie);
+});
+
+// edit movie from the form on its details page
+app.put("/api/movies/:id", upload.single("img"), (req, res) => {
+  const movie = movies.find((item) => item._id === parseInt(req.params.id));
+
+  if (!movie) {
+    res.status(404).send("Sorry, that movie was not found");
+    return;
+  }
+
+  const result = validateMovie(req.body);
+
+  if (result.error) {
+    res.status(400).send(result.error.details[0].message);
+    return;
+  }
+
+  movie.title = req.body.title;
+  movie.year = parseInt(req.body.year);
+  movie.genre = req.body.genre;
+  movie.rating = parseFloat(req.body.rating);
+  movie.description = req.body.description;
+
+  // poster only changes if new one was picked
+  if (req.file) {
+    movie.img_name = "images/" + req.file.filename;
+  }
+
   res.status(200).send(movie);
 });
 
