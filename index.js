@@ -247,8 +247,17 @@ app.post("/api/movies", upload.single("img"), (req, res) => {
     return;
   }
 
+  // one more than the biggest id, so ids never repeat after a delete
+  let nextId = 1;
+
+  movies.forEach((item) => {
+    if (item._id >= nextId) {
+      nextId = item._id + 1;
+    }
+  });
+
   const movie = {
-    _id: movies.length + 1,
+    _id: nextId,
     title: req.body.title,
     year: parseInt(req.body.year),
     genre: req.body.genre,
@@ -288,6 +297,20 @@ app.put("/api/movies/:id", upload.single("img"), (req, res) => {
     movie.img_name = "images/" + req.file.filename;
   }
 
+  res.status(200).send(movie);
+});
+
+// delete a movie from its details page
+app.delete("/api/movies/:id", (req, res) => {
+  const movie = movies.find((item) => item._id === parseInt(req.params.id));
+
+  if (!movie) {
+    res.status(404).send("Sorry, that movie was not found");
+    return;
+  }
+
+  const index = movies.indexOf(movie);
+  movies.splice(index, 1);
   res.status(200).send(movie);
 });
 
