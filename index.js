@@ -1,11 +1,43 @@
+require("dotenv").config();
 const express = require("express");
 const cors = require("cors");
 const multer = require("multer");
 const Joi = require("joi");
+const mongoose = require("mongoose");
 const app = express();
 app.use(express.static("public"));
 app.use(express.json());
 app.use(cors());
+
+mongoose
+  .connect(process.env.MONGODB_URL)
+  .then(() => {
+    console.log("Connected to mongodb...");
+    addStartingMovies();
+  })
+  .catch((err) => console.error("Could not connect to mongodb...", err));
+
+// what one movie looks like in the database
+const movieSchema = new mongoose.Schema({
+  title: String,
+  year: Number,
+  genre: String,
+  rating: Number,
+  img_name: String,
+  description: String,
+  runtime: String,
+  tags: [String],
+  trailer: String,
+  director: String,
+  writer: String,
+  studio: String,
+  budget: String,
+  cast: [{ name: String, role: String }],
+  reviews: [{ user: String, rating: Number, text: String }],
+});
+
+// creates Movie class used to find, save, edit, and delete movies
+const Movie = mongoose.model("Movie", movieSchema);
 
 const storage = multer.diskStorage({
     destination: (req, file, cb) => {
@@ -16,9 +48,9 @@ const storage = multer.diskStorage({
     },
   });
 
-const movies = [
+// 8 movies the site starts with, added to the database the first time it runs
+const startingMovies = [
     {
-        "_id": 1,
         "title": "Dune: Part Two",
         "year": 2024,
         "genre": "Sci-Fi",
@@ -44,7 +76,6 @@ const movies = [
         ]
     },
     {
-        "_id": 2,
         "title": "Spider-Man",
         "year": 2021,
         "genre": "Action",
@@ -70,7 +101,6 @@ const movies = [
         ]
     },
     {
-        "_id": 3,
         "title": "Joker",
         "year": 2019,
         "genre": "Drama",
@@ -96,7 +126,6 @@ const movies = [
         ]
     },
     {
-        "_id": 4,
         "title": "The Avengers",
         "year": 2012,
         "genre": "Action",
@@ -122,7 +151,6 @@ const movies = [
         ]
     },
     {
-        "_id": 5,
         "title": "The Lost World",
         "year": 1997,
         "genre": "Sci-Fi",
@@ -148,7 +176,6 @@ const movies = [
         ]
     },
     {
-        "_id": 6,
         "title": "Jurassic Park",
         "year": 1993,
         "genre": "Sci-Fi",
@@ -174,7 +201,6 @@ const movies = [
         ]
     },
     {
-        "_id": 7,
         "title": "Jaws 2",
         "year": 1978,
         "genre": "Horror",
@@ -200,7 +226,6 @@ const movies = [
         ]
     },
     {
-        "_id": 8,
         "title": "Jaws",
         "year": 1975,
         "genre": "Thriller",
@@ -229,12 +254,23 @@ const movies = [
 
 const upload = multer({ storage: storage });
 
-app.get("/api/movies", (req, res) => {
+// only adds starting movies if the database is empty
+const addStartingMovies = async () => {
+  const count = await Movie.countDocuments();
+
+  if (count === 0) {
+    await Movie.insertMany(startingMovies);
+    console.log("Added the starting movies");
+  }
+};
+
+app.get("/api/movies", async (req, res) => {
+  const movies = await Movie.find();
   res.send(movies);
 });
 
-// add new movie from the form on browse page
-app.post("/api/movies", upload.single("img"), (req, res) => {
+// adds new movie from the form on browse page
+app.post("/api/movies", upload.single("img"), async (req, res) => {
   const result = validateMovie(req.body);
 
   if (result.error) {
@@ -247,34 +283,23 @@ app.post("/api/movies", upload.single("img"), (req, res) => {
     return;
   }
 
-  // one more than the biggest id, so ids never repeat after a delete
-  let nextId = 1;
-
-  movies.forEach((item) => {
-    if (item._id >= nextId) {
-      nextId = item._id + 1;
-    }
-  });
-
-  const movie = {
-    _id: nextId,
+  // mongodb gives the new movie its own _id
+  const movie = new Movie({
     title: req.body.title,
     year: parseInt(req.body.year),
     genre: req.body.genre,
     rating: parseFloat(req.body.rating),
     img_name: "images/" + req.file.filename,
     description: req.body.description,
-  };
+  });
 
-  movies.push(movie);
-  res.status(200).send(movie);
+  const newMovie = await movie.save();
+  res.status(200).send(newMovie);
 });
 
 // edit movie from the form on its details page
-app.put("/api/movies/:id", upload.single("img"), (req, res) => {
-  const movie = movies.find((item) => item._id === parseInt(req.params.id));
-
-  if (!movie) {
+app.put("/api/movies/:id", upload.single("img"), async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
     res.status(404).send("Sorry, that movie was not found");
     return;
   }
@@ -286,31 +311,44 @@ app.put("/api/movies/:id", upload.single("img"), (req, res) => {
     return;
   }
 
-  movie.title = req.body.title;
-  movie.year = parseInt(req.body.year);
-  movie.genre = req.body.genre;
-  movie.rating = parseFloat(req.body.rating);
-  movie.description = req.body.description;
+  const fieldsToUpdate = {
+    title: req.body.title,
+    year: parseInt(req.body.year),
+    genre: req.body.genre,
+    rating: parseFloat(req.body.rating),
+    description: req.body.description,
+  };
 
   // poster only changes if new one was picked
   if (req.file) {
-    movie.img_name = "images/" + req.file.filename;
+    fieldsToUpdate.img_name = "images/" + req.file.filename;
   }
 
-  res.status(200).send(movie);
-});
-
-// delete a movie from its details page
-app.delete("/api/movies/:id", (req, res) => {
-  const movie = movies.find((item) => item._id === parseInt(req.params.id));
+  await Movie.updateOne({ _id: req.params.id }, fieldsToUpdate);
+  const movie = await Movie.findById(req.params.id);
 
   if (!movie) {
     res.status(404).send("Sorry, that movie was not found");
     return;
   }
 
-  const index = movies.indexOf(movie);
-  movies.splice(index, 1);
+  res.status(200).send(movie);
+});
+
+// delete a movie from its details page
+app.delete("/api/movies/:id", async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    res.status(404).send("Sorry, that movie was not found");
+    return;
+  }
+
+  const movie = await Movie.findByIdAndDelete(req.params.id);
+
+  if (!movie) {
+    res.status(404).send("Sorry, that movie was not found");
+    return;
+  }
+
   res.status(200).send(movie);
 });
 
